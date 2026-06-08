@@ -3,8 +3,6 @@ from flask import Blueprint, render_template, redirect, url_for, flash, request,
 from flask_login import current_user, login_required
 from datetime import datetime
 from io import BytesIO
-from weasyprint import HTML
-from pdf2image import convert_from_bytes
 from app import db
 from app.models.person import Person
 from app.models.ledger import LedgerEntry
@@ -12,6 +10,29 @@ from app.models.vc import VC
 from app.forms import LedgerEntryForm
 
 ledger_bp = Blueprint('ledger', __name__, url_prefix='/ledger')
+
+
+def get_pdf_exporter():
+    try:
+        from weasyprint import HTML
+        return HTML
+    except Exception as e:
+        raise RuntimeError(
+            "PDF export is unavailable because WeasyPrint native dependencies are missing. "
+            "Install GTK, Pango, and the WeasyPrint dependencies for your platform."
+        ) from e
+
+
+def get_image_converter():
+    try:
+        from pdf2image import convert_from_bytes
+        return convert_from_bytes
+    except Exception as e:
+        raise RuntimeError(
+            "Image export is unavailable because pdf2image or poppler is missing. "
+            "Install poppler-utils and make sure it is on your PATH."
+        ) from e
+
 
 def get_last_balance(person_id):
     """Return balance of highest ledger_entries.id for this person"""
@@ -159,7 +180,16 @@ def export_ledger_pdf(person_id):
         now=datetime.now()
     )
 
-    pdf_bytes = HTML(string=rendered_html).write_pdf()
+    try:
+        HTML = get_pdf_exporter()
+        pdf_bytes = HTML(string=rendered_html).write_pdf()
+    except RuntimeError as e:
+        flash(str(e), 'danger')
+        return redirect(url_for('ledger.person_ledger', person_id=person_id))
+    except Exception as e:
+        flash(f'Error exporting as PDF: {e}', 'danger')
+        return redirect(url_for('ledger.person_ledger', person_id=person_id))
+
     pdf_stream = BytesIO(pdf_bytes)
     pdf_stream.seek(0)
 
@@ -200,10 +230,10 @@ def export_ledger_image(person_id):
     )
 
     try:
-        # Generate PDF from HTML
+        HTML = get_pdf_exporter()
         pdf_bytes = HTML(string=rendered_html).write_pdf()
-        # Convert first page of PDF to image (JPEG)
-        images = convert_from_bytes(pdf_bytes, fmt='jpeg', single_file=True, poppler_path='/opt/homebrew/bin')
+        convert_from_bytes = get_image_converter()
+        images = convert_from_bytes(pdf_bytes, fmt='jpeg', single_file=True)
         if not images:
             raise Exception('No image generated from PDF')
         img = images[0]
@@ -216,9 +246,12 @@ def export_ledger_image(person_id):
             as_attachment=True,
             download_name=f"ledger_{person.name.replace(' ', '_')}.jpg"
         )
+    except RuntimeError as e:
+        flash(str(e), 'danger')
     except Exception as e:
         flash(f'Error exporting as image: {str(e)}', 'danger')
-        return redirect(url_for('ledger.person_ledger', person_id=person_id))
+
+    return redirect(url_for('ledger.person_ledger', person_id=person_id))
 
 
 @ledger_bp.route('/<int:person_id>/clear', methods=['POST'])

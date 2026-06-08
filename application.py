@@ -23,6 +23,7 @@ if __name__ == '__main__':
         except Exception as e:
             print("❌ Database connection failed:", e)
     
-    # Run the development server
+    # Run the development server on localhost by default, with override support
     port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port)
+    host = os.environ.get("FLASK_HOST", "127.0.0.1")
+    app.run(host=host, port=port)
