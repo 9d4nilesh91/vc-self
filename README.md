@@ -254,3 +254,4 @@ git push
 ## Support
 
 For issues or questions, please contact the development team.
+# vc-self
